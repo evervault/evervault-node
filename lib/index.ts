@@ -77,7 +77,10 @@ class EvervaultClient {
   private _ecdhTeamKey!: Buffer;
   private _ecdh!: crypto.ECDH;
   private _ecdhPublicKey!: Buffer;
+  // The KDF output, and the raw ECDH secret. Both come from the same ephemeral key. A secp256k1 value
+  // without metadata (no data role) uses the raw secret; every other value uses the KDF output.
   private _derivedAesKey!: Buffer;
+  private _rawSharedSecret!: Buffer;
   private _refreshInterval!: NodeJS.Timeout;
 
   constructor(
@@ -306,31 +309,32 @@ class EvervaultClient {
     ).bind(this);
   }
 
-  private _refreshKeys(role?: string | null) {
+  private _refreshKeys() {
     this._ecdh.generateKeys();
     this.defineHiddenProperty(
       '_ecdhPublicKey',
       this._ecdh.getPublicKey(null, 'compressed')
     );
-    if (
-      this.curve === EvervaultClient.CURVES.PRIME256V1 ||
-      (this.curve === EvervaultClient.CURVES.SECP256K1 && role)
-    ) {
-      this.defineHiddenProperty(
-        '_derivedAesKey',
-        this.crypto.getSharedSecret(
-          this._ecdh,
-          this._ecdhTeamKey,
-          this._ecdhPublicKey,
-          this.curve
-        )
-      );
-    } else {
-      this.defineHiddenProperty(
-        '_derivedAesKey',
-        this._ecdh.computeSecret(this._ecdhTeamKey)
-      );
-    }
+    this.defineHiddenProperty(
+      '_derivedAesKey',
+      this.crypto.getSharedSecret(
+        this._ecdh,
+        this._ecdhTeamKey,
+        this._ecdhPublicKey,
+        this.curve
+      )
+    );
+    this.defineHiddenProperty(
+      '_rawSharedSecret',
+      this._ecdh.computeSecret(this._ecdhTeamKey)
+    );
+  }
+
+  // The backend skips the KDF only for secp256k1 values without metadata.
+  private _aesKey(role: string | null) {
+    return this.curve === EvervaultClient.CURVES.SECP256K1 && !role
+      ? this._rawSharedSecret
+      : this._derivedAesKey;
   }
 
   async encrypt<T extends EncryptableData>(
@@ -357,14 +361,14 @@ class EvervaultClient {
           Buffer.from(teamKey, 'base64')
         );
       }
-      this._refreshKeys(role);
+      this._refreshKeys();
     }
     if (!Datatypes.isDefined(this._refreshInterval)) {
       this.defineHiddenProperty(
         '_refreshInterval',
         setInterval(
           (ref: EvervaultClient) => {
-            ref._refreshKeys(role);
+            ref._refreshKeys();
           },
           this.config.encryption[this.curve].keyCycleMinutes * 60 * 1000,
           this
@@ -375,7 +379,7 @@ class EvervaultClient {
       this.curve,
       this._ecdhTeamKey,
       this._ecdhPublicKey,
-      this._derivedAesKey,
+      this._aesKey(role),
       data,
       role
     );
