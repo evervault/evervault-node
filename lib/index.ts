@@ -29,6 +29,7 @@ import type {
   SdkOptions,
   OutboundRelayOptions,
   SupportedCurve,
+  TeamKeyResponse,
   AttestationData,
   AttestationCallback,
   AttestationBindings,
@@ -52,9 +53,21 @@ class EvervaultClient {
   static CURVES: {
     readonly SECP256K1: SupportedCurve;
     readonly PRIME256V1: SupportedCurve;
+    readonly SECP384R1: SupportedCurve;
   } = {
     SECP256K1: 'secp256k1',
     PRIME256V1: 'prime256v1',
+    SECP384R1: 'secp384r1',
+  };
+
+  /** The curve that the client encrypts with when `options.curve` is not set. */
+  static DEFAULT_CURVE: SupportedCurve = 'secp384r1';
+
+  /** The field of the keys response that holds the app's compressed public key for each curve. */
+  private static KEY_FIELDS: Record<SupportedCurve, keyof TeamKeyResponse> = {
+    secp256k1: 'ecdhKey',
+    prime256v1: 'ecdhP256Key',
+    secp384r1: 'ecdhP384Key',
   };
 
   private _backgroundJobs: {
@@ -104,12 +117,7 @@ class EvervaultClient {
       );
     }
     this.config = config;
-    let curve: SupportedCurve;
-    if (!options.curve || !this.config.encryption[options.curve]) {
-      curve = EvervaultClient.CURVES.SECP256K1; //default to old curve
-    } else {
-      curve = options.curve;
-    }
+    const curve = this._resolveCurve(options.curve);
 
     if (
       options.httpAgent != null &&
@@ -306,16 +314,47 @@ class EvervaultClient {
     ).bind(this);
   }
 
+  private _resolveCurve(curveOption?: SupportedCurve): SupportedCurve {
+    if (curveOption != null && !this.config.encryption[curveOption]) {
+      throw new errors.EvervaultError(
+        `The curve must be one of ${Object.keys(this.config.encryption).join(
+          ', '
+        )}, not ${String(curveOption)}`
+      );
+    }
+    if (!Datatypes.isDefined(this._ecdhTeamKey)) {
+      return curveOption ?? EvervaultClient.DEFAULT_CURVE;
+    }
+
+    // The API key is a public key (`pk:`). A 33-byte key can be secp256k1 or prime256v1: without the option, use
+    // secp256k1, the default before P-384, so that such keys keep working.
+    const keyCurves: Record<number, SupportedCurve[]> = {
+      33: ['secp256k1', 'prime256v1'],
+      49: ['secp384r1'],
+    };
+    const candidates = keyCurves[this._ecdhTeamKey.length] ?? [];
+    if (curveOption == null && candidates.length > 0) {
+      return candidates[0];
+    }
+    if (curveOption != null && candidates.includes(curveOption)) {
+      return curveOption;
+    }
+    throw new errors.EvervaultError(
+      `The public key in the API key is ${
+        this._ecdhTeamKey.length
+      } bytes, which is not a compressed ${
+        curveOption ?? 'secp256k1, prime256v1 or secp384r1'
+      } key`
+    );
+  }
+
   private _refreshKeys(role?: string | null) {
     this._ecdh.generateKeys();
     this.defineHiddenProperty(
       '_ecdhPublicKey',
       this._ecdh.getPublicKey(null, 'compressed')
     );
-    if (
-      this.curve === EvervaultClient.CURVES.PRIME256V1 ||
-      (this.curve === EvervaultClient.CURVES.SECP256K1 && role)
-    ) {
+    if (this.curve !== EvervaultClient.CURVES.SECP256K1 || role) {
       this.defineHiddenProperty(
         '_derivedAesKey',
         this.crypto.getSharedSecret(
@@ -348,10 +387,13 @@ class EvervaultClient {
         const result = this.encryptionMode
           ? await this.http.getAppKey()
           : await this.http.getCageKey();
-        const teamKey =
-          this.curve === EvervaultClient.CURVES.PRIME256V1
-            ? result.ecdhP256Key
-            : result.ecdhKey;
+        const teamKey = result[EvervaultClient.KEY_FIELDS[this.curve]];
+        // Do not fall back to another curve: the caller chose this one.
+        if (!teamKey) {
+          throw new errors.EvervaultError(
+            `The app's keys do not include a ${this.curve} key. To encrypt with another curve, set the \`curve\` option.`
+          );
+        }
         this.defineHiddenProperty(
           '_ecdhTeamKey',
           Buffer.from(teamKey, 'base64')

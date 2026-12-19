@@ -22,15 +22,22 @@ export interface CurveConfig {
   authTagLength: number;
   evVersion: string;
   evVersionWithMetadata: string;
+  /** The low 4 bits of the first AAD byte of a value encrypted with metadata. */
+  aadVersionNumber: number;
+  /** The version byte of an encrypted file. */
+  fileVersionNumber: number;
+  /** Encrypt every value with metadata, also without a data role. */
+  alwaysWithMetadata: boolean;
   header: { iss: string; version: number };
   maxFileSizeInMB: string | number;
 }
 
-export type SupportedCurve = 'secp256k1' | 'prime256v1';
+export type SupportedCurve = 'secp256k1' | 'prime256v1' | 'secp384r1';
 
 export interface CryptoConfig {
   secp256k1: CurveConfig;
   prime256v1: CurveConfig;
+  secp384r1: CurveConfig;
 }
 
 export interface MasterConfig {
@@ -44,6 +51,10 @@ export interface OutboundRelayOptions {
 }
 
 export interface SdkOptions {
+  /**
+   * The curve to encrypt with. The default is `secp384r1`. If the API key is a public key (`pk:`), the default is
+   * the curve of that key: `secp384r1` for a 49-byte key, and `secp256k1` for a 33-byte key.
+   */
   curve?: SupportedCurve;
   retry?: boolean;
   enableOutboundRelay?: boolean;
@@ -134,6 +145,8 @@ export interface TeamKeyResponse {
   key?: string;
   ecdhKey: string;
   ecdhP256Key: string;
+  ecdhP384Key?: string;
+  ecdhP384KeyUncompressed?: string;
 }
 
 /** A single outbound Relay destination entry. */

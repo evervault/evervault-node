@@ -13,6 +13,8 @@ const testApiKey =
 const testAppId = 'app_8022cc5a3073';
 const testKey = 'legacy-key';
 const testEcdhCageKey = 'AjLUS3L3KagQud+/3R1TnGQ2XSF763wFO9cd/6XgaW86';
+const testEcdhP384CageKey =
+  'Ahl1Bw8aiu9S442+b6yghBgFkrtGhk5K7cSSG+Z8r1pHl9YimQpquWQuRbD9Dse3VQ==';
 
 describe('evervault client', () => {
   context('initializing the SDK', () => {
@@ -182,6 +184,7 @@ describe('evervault client', () => {
           responseBody: JSON.stringify({
             key: testKey,
             ecdhKey: testEcdhCageKey,
+            ecdhP384Key: testEcdhP384CageKey,
           }),
         },
         {
@@ -192,6 +195,7 @@ describe('evervault client', () => {
           responseBody: JSON.stringify({
             key: testKey,
             ecdhKey: testEcdhCageKey,
+            ecdhP384Key: testEcdhP384CageKey,
           }),
         },
       ];
@@ -226,8 +230,16 @@ describe('evervault client', () => {
       }
     });
 
-    it('should encrypt data', async () => {
+    it('should encrypt data with P-384 by default', async () => {
       const sdk = new Evervault(testAppId, testApiKey);
+
+      const res = await sdk.encrypt(testData);
+
+      expect(res.test.startsWith('ev:TODOP384:')).to.equal(true);
+    });
+
+    it('should encrypt data with secp256k1 when it is the curve', async () => {
+      const sdk = new Evervault(testAppId, testApiKey, { curve: 'secp256k1' });
 
       const res = await sdk.encrypt(testData);
 
@@ -239,7 +251,7 @@ describe('evervault client', () => {
 
       const res = await sdk.encrypt(testData);
 
-      expect(res.test.substring(0, 7)).to.equal('ev:RFVC');
+      expect(res.test.startsWith('ev:TODOP384:')).to.equal(true);
     });
   });
 
@@ -257,6 +269,7 @@ describe('evervault client', () => {
           responseBody: JSON.stringify({
             key: testKey,
             ecdhKey: testEcdhCageKey,
+            ecdhP384Key: testEcdhP384CageKey,
           }),
         },
         {
@@ -309,6 +322,7 @@ describe('evervault client', () => {
           responseBody: JSON.stringify({
             key: testKey,
             ecdhKey: testEcdhCageKey,
+            ecdhP384Key: testEcdhP384CageKey,
           }),
         },
         {
@@ -365,6 +379,7 @@ describe('evervault client', () => {
           responseBody: JSON.stringify({
             key: testKey,
             ecdhKey: testEcdhCageKey,
+            ecdhP384Key: testEcdhP384CageKey,
           }),
         },
         {
