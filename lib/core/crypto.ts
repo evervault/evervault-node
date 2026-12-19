@@ -7,6 +7,10 @@ import type { CurveConfig } from '../types';
 
 const PRIME256V1 = 'prime256v1';
 const SECP256K1 = 'secp256k1';
+const EV_FILE_IDENTIFIER_LENGTH = 6;
+const FILE_VERSION_LENGTH = 1;
+const FILE_OFFSET_LENGTH = 2;
+const FILE_FLAGS_LENGTH = 1;
 
 const generateBytes = (byteLength: number): Promise<Buffer> => {
   return new Promise((resolve, reject) =>
@@ -116,6 +120,7 @@ const Crypto = (config: CurveConfig) => {
       Encoding.encodePublicKey(curveName, uncompressedKey),
     ]);
 
+    // TODO(P-384): confirm the KDF hash for P-384 with the backend. This uses SHA-256 for every curve.
     const hash = crypto.createHash('sha256');
     hash.update(concatSecret);
     return hash.digest();
@@ -135,15 +140,12 @@ const Crypto = (config: CurveConfig) => {
       dataTypeNumber = 2;
     }
 
-    let versionPrefix = _evVersionPrefix(hasDataPolicy);
-    let versionNumber =
-      versionPrefix === 'S0lS' ? 0 : versionPrefix === 'QkTC' ? 1 : undefined;
-
-    if (versionNumber === undefined) {
+    if (!hasDataPolicy && !config.alwaysWithMetadata) {
       throw new Error(
         'This encryption version does not have a version number for AAD'
       );
     }
+    const versionNumber = config.aadVersionNumber;
 
     const configByteSize = 1;
     const totalSize =
@@ -186,7 +188,8 @@ const Crypto = (config: CurveConfig) => {
         authTagLength: config.authTagLength,
       }
     ) as crypto.CipherGCM;
-    if (role && (curve === PRIME256V1 || curve === SECP256K1)) {
+    const withMetadata = Boolean(role) || config.alwaysWithMetadata;
+    if (withMetadata) {
       const aad = createV2Aad(
         datatype,
         true,
@@ -198,7 +201,7 @@ const Crypto = (config: CurveConfig) => {
       cipher.setAAD(Buffer.from(ecdhTeamKey, 'base64'));
     }
 
-    const result = buildCipherBuffer(str, role);
+    const result = buildCipherBuffer(str, role, withMetadata);
 
     const encryptedBuffer = Buffer.concat([
       cipher.update(result),
@@ -211,7 +214,7 @@ const Crypto = (config: CurveConfig) => {
       keyIv.toString('base64'),
       ecdhPublicKey,
       encryptedBuffer.toString('base64'),
-      role
+      withMetadata
     );
   };
 
@@ -258,9 +261,13 @@ const Crypto = (config: CurveConfig) => {
     return Buffer.from(buffer);
   };
 
-  const buildCipherBuffer = (data: any, role?: string | null): Buffer => {
+  const buildCipherBuffer = (
+    data: any,
+    role?: string | null,
+    withMetadata: boolean = Boolean(role)
+  ): Buffer => {
     let result: Buffer;
-    if (role) {
+    if (withMetadata) {
       const metadataBytes = buildEncodedMetadata(
         role,
         Math.floor(new Date().getTime() / 1000)
@@ -277,24 +284,17 @@ const Crypto = (config: CurveConfig) => {
   const _evVersionPrefix = (role?: string | null | boolean): string =>
     role ? config.evVersionWithMetadata : config.evVersion;
 
-  const _evEncryptedFileVersion = (): Buffer => {
-    if (config.ecdhCurve == 'secp256k1') {
-      return Buffer.from([0x02]);
-    } else if (config.ecdhCurve === 'prime256v1') {
-      return Buffer.from([0x03]);
-    } else {
-      throw new Error('Invalid curve specified');
-    }
-  };
+  const _evEncryptedFileVersion = (): Buffer =>
+    Buffer.from([config.fileVersionNumber]);
 
   const _format = (
     datatype: string | undefined = 'string',
     keyIv: string,
     ecdhPublicKey: any,
     encryptedData: string,
-    role?: string | null
+    withMetadata: boolean
   ): string => {
-    return `ev:${_evVersionPrefix(role)}${
+    return `ev:${_evVersionPrefix(withMetadata)}${
       datatype !== 'string' ? ':' + datatype : ''
     }:${base64RemovePadding(keyIv)}:${base64RemovePadding(
       ecdhPublicKey.toString('base64')
@@ -350,7 +350,7 @@ const Crypto = (config: CurveConfig) => {
     }
     const keyIv = await generateBytes(config.ivLength);
 
-    const setAuthData = curve === PRIME256V1 || role ? true : false;
+    const setAuthData = curve !== SECP256K1 || role ? true : false;
     const encryptedBuffer = _encryptBytes(
       data,
       setAuthData,
@@ -362,8 +362,18 @@ const Crypto = (config: CurveConfig) => {
     return _formatFile(keyIv, ecdhPublicKey, encryptedBuffer);
   };
 
-  const _calculateOffsetToData = (): Buffer => {
-    return Buffer.from([0x37, 0x00]); // 55 bytes to starting byte of data if no metadtata
+  // The offset of the encrypted data: 55 bytes for the 256-bit curves, 71 for P-384.
+  const _calculateOffsetToData = (ecdhPublicKey: Buffer): Buffer => {
+    const offset = Buffer.alloc(2);
+    offset.writeUInt16LE(
+      EV_FILE_IDENTIFIER_LENGTH +
+        FILE_VERSION_LENGTH +
+        FILE_OFFSET_LENGTH +
+        ecdhPublicKey.length +
+        config.ivLength +
+        FILE_FLAGS_LENGTH
+    );
+    return offset;
   };
 
   const _formatFile = async (
@@ -376,7 +386,7 @@ const Crypto = (config: CurveConfig) => {
     ]);
 
     const versionNumber = _evEncryptedFileVersion();
-    const offsetToData = _calculateOffsetToData();
+    const offsetToData = _calculateOffsetToData(Buffer.from(ecdhPublicKey));
     const flags = Buffer.from([0x00]);
 
     const fileHeaders = Buffer.concat([

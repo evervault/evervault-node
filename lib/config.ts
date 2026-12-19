@@ -36,6 +36,9 @@ const config: MasterConfig = {
       authTagLength: 16,
       evVersion: 'RFVC',
       evVersionWithMetadata: 'S0lS',
+      aadVersionNumber: 0,
+      fileVersionNumber: 0x02,
+      alwaysWithMetadata: false,
       header: {
         iss: 'evervault',
         version: 1,
@@ -52,6 +55,31 @@ const config: MasterConfig = {
       authTagLength: 16,
       evVersion: 'Tk9D',
       evVersionWithMetadata: 'QkTC',
+      aadVersionNumber: 1,
+      fileVersionNumber: 0x03,
+      alwaysWithMetadata: false,
+      header: {
+        iss: 'evervault',
+        version: 2,
+      },
+      maxFileSizeInMB:
+        process.env.EV_MAX_FILE_SIZE_IN_MB || DEFAULT_MAX_FILE_SIZE_IN_MB,
+    },
+    // P-384 has no format without metadata: it encrypts every value with metadata.
+    // TODO(P-384): 'TODOP384', AAD version number 2 and file version 0x04 are placeholders. The backend has not
+    // defined the P-384 ciphertext format yet. Replace them with the values that the backend uses before this ships.
+    secp384r1: {
+      ecdhCurve: 'secp384r1',
+      keyCycleMinutes: 0.25,
+      cipherAlgorithm: 'aes-256-gcm',
+      keyLength: 32,
+      ivLength: 12,
+      authTagLength: 16,
+      evVersion: 'TODOP384',
+      evVersionWithMetadata: 'TODOP384',
+      aadVersionNumber: 2,
+      fileVersionNumber: 0x04,
+      alwaysWithMetadata: true,
       header: {
         iss: 'evervault',
         version: 2,

@@ -30,7 +30,7 @@ describe('Encrypt and Decrypt', () => {
 
   context('Encrypt and Decrypt with K1 curve', () => {
     beforeEach(() => {
-      evervaultClient = new Evervault(appUuid, apiKey);
+      evervaultClient = new Evervault(appUuid, apiKey, { curve: 'secp256k1' });
     });
 
     it('encrypts boolean true', async () => {
@@ -207,7 +207,7 @@ describe('Encrypt and Decrypt', () => {
 
   context('Encrypt and Decrypt with Metadata K1 curve', () => {
     beforeEach(() => {
-      evervaultClient = new Evervault(appUuid, apiKey);
+      evervaultClient = new Evervault(appUuid, apiKey, { curve: 'secp256k1' });
     });
 
     it('encrypts with metadata and decryption is permitted', async () => {
@@ -248,6 +248,26 @@ describe('Encrypt and Decrypt', () => {
         .then((result) => {
           expect(result).to.be.instanceOf(EvervaultError);
         });
+    });
+  });
+
+  context('Encrypt and Decrypt with the default P-384 curve', () => {
+    beforeEach(() => {
+      evervaultClient = new Evervault(appUuid, apiKey);
+    });
+
+    it('encrypts and decrypts values without a role', async () => {
+      const payload = { string: 'hello', number: 1, boolean: true };
+      const encrypted = await evervaultClient.encrypt(payload);
+      const decrypted = await evervaultClient.decrypt(encrypted);
+      expect(decrypted).to.deep.equal(payload);
+    });
+
+    it('encrypts and decrypts a file', async () => {
+      const payload = Buffer.from([0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06]);
+      const encrypted = await evervaultClient.encrypt(payload);
+      const decrypted = await evervaultClient.decrypt(encrypted);
+      expect(payload).to.deep.equal(decrypted);
     });
   });
 });
