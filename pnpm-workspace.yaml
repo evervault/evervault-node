@@ -1,6 +1,7 @@
 allowBuilds:
   esbuild: true
   msgpackr-extract: false
+minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
   - serialize-javascript@7.0.3 || 7.0.5
   - js-yaml@4.1.2
